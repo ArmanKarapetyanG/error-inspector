@@ -1,0 +1,74 @@
+appName: error-inspector
+env: local
+logMode: json
+logLevel: info
+runtime:
+  healthCheckTimeout: 3s
+  startupTimeout: 30s
+ui:
+  pollInterval: 1s
+  maxPreviousHistoryPages: 100
+auth:
+  enabled: false
+  jwksTimeout: 5s
+http:
+  address: ':8083'
+  webDirectory: webui/frontend/dist
+  requestTimeout: 5s
+  readHeaderTimeout: 5s
+  readTimeout: 10s
+  responseGracePeriod: 5s
+  idleTimeout: 1m
+  maxHeaderBytes: 16384
+  maxRequestBodyBytes: 65536
+  defaultPageLimit: 50
+  maxPageLimit: 1000
+  historyPageLimit: 50
+  maxHistoryPageLimit: 100
+  summaryGroupLimit: 500
+  shutdownTimeout: 15s
+diag:
+  port: 9203
+postgres:
+  hostPrimary: localhost
+  port: '55434'
+  database: inspector
+  username: inspector
+  password: inspector
+  sslmode: disable
+  maxOpenConns: 10
+  connMaxLifeTime: 5m
+  connMaxIdleTime: 1m
+trace:
+  disabled: true
+kafka:
+  connection:
+    hosts: localhost:19094
+  consumers:
+    errors:
+      topic: errors
+      appName: error-inspector
+      threads: 1
+      startOffset: earliest
+      errorBackoffDelay: 1s
+      processingTimeout: 30s
+      leaveTimeout: 5s
+  producers:
+    resend:
+      deliveryTimeout: 30s
+      maxBufferedRecords: 100
+      maxRecordBatchBytes: 1048588
+      compression: lz4
+workers:
+  repositoryTimeout: 5s
+  bulkBatchSize: 1000
+  bulkRetryDelay: 5s
+  bulkDeliveryCheckInterval: 1s
+  resendWorkers: 2
+  processWorkers: 1
+  pollInterval: 1s
+  taskTimeout: 40s
+  rescueAfter: 1m
+  shutdownTimeout: 50s
+  retryDelay: 2s
+  maxRetryDelay: 1m

@@ -1,0 +1,223 @@
+version: '3'
+output: prefixed
+
+vars:
+  GOBIN: '{{.ROOT_DIR}}/bin'
+  LOCAL_CONFIG: '{{.ROOT_DIR}}/config/local.yaml'
+  DOCKER_COMPOSE_FILE: '{{.ROOT_DIR}}/deployments/docker-compose/docker-compose.yaml'
+  FRONTEND_DIR: '{{.ROOT_DIR}}/webui/frontend'
+  OAPI_CODEGEN_VERSION: v2.7.0
+  GOLANGCI_LINT_VERSION: v2.9.0
+  # Tooling follows the project Go version, even when the IDE uses another SDK.
+  GO_TOOLCHAIN:
+    sh: awk '$1 == "go" {print "go" $2; exit}' "{{.ROOT_DIR}}/go.mod"
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  install-tools:
+    desc: Install the pinned development tools into bin
+    deps: [install-oapi, install-lint]
+
+  install-oapi:
+    internal: true
+    status:
+      - test -x "{{.GOBIN}}/oapi-codegen"
+      - '"{{.GOBIN}}/oapi-codegen" -version | grep -Fx "{{.OAPI_CODEGEN_VERSION}}"'
+    env:
+      GOBIN: '{{.GOBIN}}'
+    cmds:
+      - mkdir -p "{{.GOBIN}}"
+      - env -u GOROOT GOTOOLCHAIN={{.GO_TOOLCHAIN}} go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@{{.OAPI_CODEGEN_VERSION}}
+
+  install-lint:
+    internal: true
+    status:
+      - test -x "{{.GOBIN}}/golangci-lint"
+      - '"{{.GOBIN}}/golangci-lint" --version | grep -F "version {{trimPrefix "v" .GOLANGCI_LINT_VERSION}} "'
+      - '"{{.GOBIN}}/golangci-lint" --version | grep -F "built with {{.GO_TOOLCHAIN}} "'
+    env:
+      GOBIN: '{{.GOBIN}}'
+    cmds:
+      - mkdir -p "{{.GOBIN}}"
+      - env -u GOROOT GOTOOLCHAIN={{.GO_TOOLCHAIN}} go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}}
+
+  build:
+    desc: Build the inspector and migrator
+    cmds:
+      - go build -trimpath -o bin/inspector ./cmd/inspector
+      - go build -trimpath -o bin/migrator ./cmd/migrator
+      - go build -trimpath -o bin/seed ./cmd/seed
+
+  run-app:
+    desc: Build the frontend and run the inspector locally
+    aliases: [run-service, run]
+    env:
+      CONFIG_PATH: '{{.CONFIG_PATH | default .LOCAL_CONFIG}}'
+    cmds:
+      - task: build-web
+      - go run ./cmd/inspector
+
+  migrate:
+    desc: Apply PostgreSQL migrations through the shared migrator
+    aliases: [migrations-up]
+    env:
+      MIGRATOR_CONFIG_PATH: '{{.MIGRATOR_CONFIG_PATH | default .CONFIG_PATH | default .LOCAL_CONFIG}}'
+    cmds:
+      - go run ./cmd/migrator
+
+  fmt:
+    desc: Format Go code with gci and gofumpt
+    deps: [install-lint]
+    cmds:
+      - 'env -u GOROOT GOTOOLCHAIN={{.GO_TOOLCHAIN}} ./bin/golangci-lint fmt ./...'
+
+  lint:
+    desc: Run the pinned Go linter
+    deps: [install-lint]
+    cmds:
+      - 'env -u GOROOT GOTOOLCHAIN={{.GO_TOOLCHAIN}} ./bin/golangci-lint run ./...'
+
+  vet:
+    desc: Run Go static checks
+    cmds:
+      - go vet ./...
+
+  test:
+    desc: Run the isolation suite against an ephemeral PostgreSQL and Kafka stack
+    aliases: [test-isolation, mock-test]
+    dir: '{{.ROOT_DIR}}'
+    cmds:
+      - bash test/run.sh {{.CLI_ARGS}}
+
+  test-isolation-existing:
+    desc: Run isolation tests against an explicitly configured test stack
+    env:
+      CONFIG_PATH: '{{.CONFIG_PATH}}'
+    preconditions:
+      - sh: |
+          case "$CONFIG_PATH" in
+            /*) test -f "$CONFIG_PATH" ;;
+            *) exit 1 ;;
+          esac
+        msg: 'Set CONFIG_PATH to the absolute configuration path of a dedicated test stack.'
+      - sh: 'ls "{{.ROOT_DIR}}/test/"*_test.go >/dev/null 2>&1'
+        msg: 'No isolation tests found in test/.'
+    cmds:
+      - go test -tags integration -count=1 -parallel=12 -timeout=4m -v {{.CLI_ARGS}} ./test
+
+  pretty:
+    desc: Format and lint Go code
+    cmds:
+      - task: fmt
+      - task: lint
+
+  gen:
+    desc: Generate the OpenAPI code and test mocks
+    aliases: [generate]
+    cmds:
+      - task: gen-oapi
+      - task: gen-mocks
+
+  gen-mocks:
+    desc: Generate REST and service mocks
+    cmds:
+      - go generate -run='tool moq' ./internal/api/rest ./internal/service
+
+  gen-oapi:
+    desc: Generate OpenAPI models and the strict HTTP server
+    deps: [install-oapi]
+    cmds:
+      - PATH="{{.GOBIN}}:$PATH" go generate -run=oapi-codegen ./internal/api/oapi
+
+  gen-check:
+    desc: Verify that generated Go matches the OpenAPI specification
+    aliases: [generate-check]
+    deps: [install-oapi]
+    cmds:
+      - |
+        set -e
+        generated=$(mktemp -d)
+        trap 'rm -rf "$generated"' EXIT
+        cp "{{.ROOT_DIR}}/go.mod" "$generated/go.mod"
+        cd "$generated"
+        "{{.GOBIN}}/oapi-codegen" -config "{{.ROOT_DIR}}/internal/api/oapi/gen_config.yaml" "{{.ROOT_DIR}}/swagger.yaml"
+        diff -u "{{.ROOT_DIR}}/internal/api/oapi/error_inspector.go" error_inspector.go
+
+  install-web:
+    desc: Install frontend dependencies
+    dir: '{{.FRONTEND_DIR}}'
+    cmds:
+      - npm ci
+
+  build-web:
+    desc: Build the React frontend
+    dir: '{{.FRONTEND_DIR}}'
+    deps: [install-web]
+    cmds:
+      - npm run build
+
+  run-web:
+    desc: Run the Vite development server
+    dir: '{{.FRONTEND_DIR}}'
+    deps: [install-web]
+    env:
+      API_PROXY_TARGET: '{{.API_PROXY_TARGET | default "http://127.0.0.1:8083"}}'
+    cmds:
+      - npm run dev -- {{.CLI_ARGS}}
+
+  docker-build:
+    desc: Build the application and migrator images
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" build
+
+  up:
+    desc: Build everything, start PostgreSQL, Kafka and the inspector, and seed demo messages
+    aliases: [docker-up]
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" up --build -d --wait {{.CLI_ARGS}}
+      - task: seed
+      - cmd: |
+          printf '\n  Error Inspector is running\n'
+          printf '  UI and API   http://127.0.0.1:8083\n'
+          printf '  River UI     http://127.0.0.1:8083/river/\n'
+          printf '  Readiness    http://127.0.0.1:9203/ready\n'
+          printf '  Metrics      http://127.0.0.1:9203/metrics\n\n'
+          printf '  task seed    publish more failed messages\n'
+          printf '  task down    stop and keep data      task clean    stop and delete data\n\n'
+        silent: true
+
+  seed:
+    desc: Publish sample failed messages to the dead-letter topic
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" run --rm seed
+
+  clean:
+    desc: Stop the local stack and delete its volumes
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" down -v --remove-orphans
+
+  docker-down:
+    desc: Stop the local stack and preserve its volumes
+    aliases: [down]
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" down
+
+  docker-restart-app:
+    desc: Restart the inspector container
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" restart inspector
+
+  infra-up:
+    desc: Start PostgreSQL and Kafka and create local topics
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" up -d --wait postgres kafka
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" run --rm kafka-init
+
+  compose-validate:
+    desc: Validate the Docker Compose configuration
+    cmds:
+      - docker compose -f "{{.DOCKER_COMPOSE_FILE}}" config --quiet

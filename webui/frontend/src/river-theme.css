@@ -1,0 +1,31 @@
+/* River exposes these Tailwind theme variables in both of its color modes. */
+:root {
+  --color-brand-primary: #b33c21;
+  --color-indigo-50: #fff2eb;
+  --color-indigo-100: #ffe2d5;
+  --color-indigo-300: #ffad8e;
+  --color-indigo-400: #ff906a;
+  --color-indigo-500: #d64b2c;
+  --color-indigo-600: #af381d;
+  --color-indigo-700: #912e1a;
+  --color-blue-50: var(--color-indigo-50);
+  --color-blue-100: var(--color-indigo-100);
+  --color-blue-400: var(--color-indigo-400);
+  --color-blue-500: var(--color-indigo-500);
+  --color-blue-600: var(--color-indigo-600);
+  --color-blue-700: var(--color-indigo-700);
+  --color-slate-50: #fbfaf7;
+  --color-slate-100: #f3f2ed;
+  --color-slate-200: #e2e0d7;
+  --color-slate-300: #d3d0c6;
+  --color-slate-400: #aaa99e;
+  --color-slate-500: #74756b;
+  --color-slate-600: #595a52;
+  --color-slate-700: #42443c;
+  --color-slate-800: #33352f;
+  --color-slate-900: #242520;
+  --color-slate-950: #1a1b17;
+}
+.dark {
+  --color-brand-primary: #ff8c64;
+}

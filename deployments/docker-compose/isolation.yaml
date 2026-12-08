@@ -1,0 +1,45 @@
+services:
+  postgres:
+    extends: {file: storage.yaml, service: postgres}
+    environment:
+      POSTGRES_DB: inspector_isolation
+    ports:
+      - "${INSPECTOR_TEST_BIND:-127.0.0.1}:25432:5432"
+
+  kafka:
+    image: "${DOCKER_COMPOSE_REDPANDA_IMAGE:-redpandadata/redpanda:v24.3.9}"
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --reserve-memory
+      - 0M
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:29092
+      - --advertise-kafka-addr
+      - internal://kafka:9092,external://${INSPECTOR_TEST_GATEWAY:-127.0.0.1}:29092
+    ports:
+      - "${INSPECTOR_TEST_BIND:-127.0.0.1}:29092:29092"
+    volumes:
+      - kafka-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info", "-X", "brokers=localhost:9092"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  kafka-init:
+    image: "${DOCKER_COMPOSE_REDPANDA_IMAGE:-redpandadata/redpanda:v24.3.9}"
+    entrypoint: ["rpk", "topic", "create", "errors", "-p", "3", "-r", "1", "-X", "brokers=kafka:9092"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  kafka-data:

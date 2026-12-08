@@ -1,0 +1,104 @@
+name: error-inspector
+
+services:
+  postgres:
+    extends: {file: storage.yaml, service: postgres}
+    ports:
+      - "127.0.0.1:55434:5432"
+
+  kafka:
+    image: "${DOCKER_COMPOSE_REDPANDA_IMAGE:-redpandadata/redpanda:v24.3.9}"
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --reserve-memory
+      - 0M
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19094
+      - --advertise-kafka-addr
+      - internal://kafka:9092,external://localhost:19094
+    ports:
+      - "127.0.0.1:19094:19094"
+    volumes:
+      - kafka-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info", "-X", "brokers=localhost:9092"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  kafka-init:
+    image: "${DOCKER_COMPOSE_REDPANDA_IMAGE:-redpandadata/redpanda:v24.3.9}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for topic in errors orders payments notifications; do
+          if ! rpk topic describe "$$topic" -X brokers=kafka:9092 >/dev/null 2>&1; then
+            rpk topic create "$$topic" -X brokers=kafka:9092
+          fi
+        done
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  migrator:
+    build:
+      context: ../..
+      dockerfile: build/Dockerfile
+    entrypoint: ["/app/migrator"]
+    environment:
+      MIGRATOR_POSTGRES_HOST_PRIMARY: postgres
+      MIGRATOR_POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  inspector:
+    build:
+      context: ../..
+      dockerfile: build/Dockerfile
+    environment:
+      POSTGRES_HOST_PRIMARY: postgres
+      POSTGRES_PORT: "5432"
+      KAFKA_HOSTS: kafka:9092
+      HTTP_ADDRESS: ":8082"
+      DIAG_PORT: "9202"
+      HTTP_WEB_DIRECTORY: /app/web
+    ports:
+      - "127.0.0.1:8083:8082"
+      - "127.0.0.1:9203:9202"
+    stop_grace_period: 90s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      migrator:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/app/error-inspector", "-healthcheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  seed:
+    profiles: [tools]
+    build:
+      context: ../..
+      dockerfile: build/Dockerfile
+    entrypoint: ["/app/seed"]
+    environment:
+      KAFKA_HOSTS: kafka:9092
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  kafka-data:

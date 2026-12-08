@@ -1,0 +1,51 @@
+@startuml technical_backend
+title Error Inspector — backend
+skinparam monochrome true
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam defaultFontName Arial
+skinparam backgroundColor white
+skinparam componentStyle rectangle
+skinparam nodesep 35
+skinparam ranksep 35
+top to bottom direction
+
+queue "Kafka DLQ" as dlq
+queue "Kafka retry topic" as origin
+component "OIDC provider" as keycloak
+
+package "Error Inspector" {
+  component "API" as api
+  component "Auth" as auth
+  component "Consumer (franz)" as consumer
+  component "Service" as service
+  component "Repository (pgx)" as repo
+  component "River workers\nResend / OK / Bulk" as workers
+  component "River UI" as ui
+  component "JSONata" as transform
+  component "Producer (franz)" as producer
+}
+
+database "PostgreSQL\nrecords · Kafka bytes · JSONB · history\nQueue: river_job\nResults: async_tasks · bulk_jobs" as db
+
+dlq --> consumer
+consumer --> service : failed message
+api --> auth : access
+ui --> auth : access
+ui --> db : queues and attempts
+auth --> keycloak : prod
+api --> service : request
+service --> repo : read / write\nResend + OK → queue
+repo --> db
+workers --> repo : claim task\nsave status + history
+service --> transform : validate
+workers --> transform : for Resend
+workers --> producer : Resend only
+producer --> origin
+
+note bottom of db
+  API: task stored → 202.
+  Resend: Kafka → resent. OK: processed, no Kafka.
+  Bulk OK: batches of workers.bulkBatchSize, one transaction each.
+end note
+@enduml

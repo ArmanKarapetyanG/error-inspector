@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Error Inspector</title>
+<meta name="description" content="A recovery console for Kafka dead-letter queues, written in Go. Byte-exact storage in PostgreSQL, transactional job queue, bulk actions with a fixed boundary.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: an operator's log. A narrow reading column on a ruled sheet,
+   mono labels in the left margin, one signal colour for "failed", one for "recovered". */
+:root {
+  --paper: #f3f5f4;
+  --panel: #ffffff;
+  --ink: #12201f;
+  --muted: #5a6b69;
+  --rule: #d5dcda;
+  --fail: #c8421c;
+  --ok: #0f7a68;
+  --code-bg: #10201f;
+  --code-ink: #dbe8e5;
+  --display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #0d1716;
+    --panel: #132120;
+    --ink: #e4eeeb;
+    --muted: #93a6a2;
+    --rule: #263a37;
+    --fail: #ff7a52;
+    --ok: #4cc9b0;
+    --code-bg: #091110;
+    --code-ink: #dbe8e5;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 17px/1.6 var(--body);
+}
+a { color: inherit; text-decoration-color: var(--fail); text-underline-offset: 3px; }
+a:hover { color: var(--fail); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--fail); outline-offset: 3px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+
+.top {
+  display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between;
+  padding: 20px 0; border-bottom: 1px solid var(--rule);
+  font: 500 13px/1.4 var(--mono); letter-spacing: .02em; color: var(--muted);
+}
+.top nav { display: flex; flex-wrap: wrap; gap: 20px; }
+.top strong { color: var(--ink); font-weight: 500; }
+
+.hero { padding: 72px 0 56px; display: grid; gap: 28px; }
+.status { display: flex; flex-wrap: wrap; gap: 10px; font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.pill { padding: 7px 10px; border: 1px solid var(--rule); background: var(--panel); }
+.pill.fail { color: var(--fail); border-color: currentColor; }
+.pill.ok { color: var(--ok); border-color: currentColor; }
+h1 {
+  margin: 0; font: 700 clamp(44px, 8vw, 92px)/.95 var(--display);
+  letter-spacing: -.01em; text-transform: uppercase; text-wrap: balance;
+}
+h1 span { color: var(--fail); }
+.lede { margin: 0; max-width: 62ch; font-size: 20px; line-height: 1.5; color: var(--muted); }
+.lede b { color: var(--ink); font-weight: 500; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px; padding: 13px 20px;
+  font: 600 16px/1 var(--display); letter-spacing: .06em; text-transform: uppercase; text-decoration: none;
+  border: 1px solid var(--ink); color: var(--ink);
+}
+.btn.primary { background: var(--ink); color: var(--paper); }
+.btn:hover { border-color: var(--fail); color: var(--fail); }
+.btn.primary:hover { background: var(--fail); color: #fff; }
+
+.term {
+  background: var(--code-bg); color: var(--code-ink); padding: 22px 24px; overflow-x: auto;
+  font: 400 14px/1.75 var(--mono); border-left: 3px solid var(--fail);
+}
+.term .c { color: #7f9692; }
+.term .p { color: #ff9a78; }
+.term .g { color: #6fdcc4; }
+
+.shot { margin: 0; border: 1px solid var(--rule); background: var(--panel); }
+.shot img { display: block; width: 100%; height: auto; }
+.shot figcaption { padding: 12px 16px; border-top: 1px solid var(--rule); font: 400 13px/1.4 var(--mono); color: var(--muted); }
+
+section { padding: 64px 0; border-top: 1px solid var(--rule); }
+.sec { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px 40px; }
+.sec > .tag { font: 500 12px/1.5 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding-top: 10px; }
+h2 { margin: 0 0 20px; font: 600 clamp(28px, 4vw, 40px)/1.05 var(--display); text-transform: uppercase; text-wrap: balance; }
+p { margin: 0 0 16px; max-width: 66ch; }
+code { font: 400 .88em var(--mono); background: color-mix(in srgb, var(--rule) 55%, transparent); padding: 1px 5px; }
+
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin: 8px 0 28px; border: 1px solid var(--rule); background: var(--panel); }
+.flow div { padding: 18px 16px; border-right: 1px solid var(--rule); min-width: 0; }
+.flow div:last-child { border-right: 0; }
+.flow b { display: block; font: 600 19px/1.1 var(--display); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 6px; }
+.flow small { display: block; font: 400 12.5px/1.45 var(--mono); color: var(--muted); }
+.flow .n { font: 500 11px/1 var(--mono); color: var(--fail); letter-spacing: .1em; margin-bottom: 12px; display: block; }
+.flow div:last-child .n { color: var(--ok); }
+
+.decisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--rule); }
+.decisions li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 32px; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+.decisions .q { font-weight: 500; }
+.decisions .q::before { content: "IF  "; white-space: pre; font: 500 11px/1 var(--mono); color: var(--fail); letter-spacing: .1em; }
+.decisions .a { color: var(--muted); }
+.decisions .a::before { content: "THEN  "; white-space: pre; font: 500 11px/1 var(--mono); color: var(--ok); letter-spacing: .1em; }
+
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--rule); background: var(--panel); margin-bottom: 28px; }
+.facts div { padding: 20px 18px; border-right: 1px solid var(--rule); }
+.facts div:last-child { border-right: 0; }
+.facts b { display: block; font: 700 40px/1 var(--display); font-variant-numeric: tabular-nums; }
+.facts span { display: block; margin-top: 8px; font: 400 12.5px/1.4 var(--mono); color: var(--muted); }
+
+.stack { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; font: 400 13px/1 var(--mono); }
+.stack li { padding: 8px 10px; border: 1px solid var(--rule); background: var(--panel); }
+
+footer { padding: 40px 0 64px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; gap: 12px 32px; justify-content: space-between; font: 400 14px/1.5 var(--mono); color: var(--muted); }
+footer strong { color: var(--ink); font-weight: 500; }
+
+@media (max-width: 760px) {
+  .sec { grid-template-columns: minmax(0, 1fr); }
+  .sec > .tag { padding-top: 0; }
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow div { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .flow div:last-child { border-bottom: 0; }
+  .decisions li { grid-template-columns: minmax(0, 1fr); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts div:nth-child(2) { border-right: 0; }
+  .facts div:nth-child(-n+2) { border-bottom: 1px solid var(--rule); }
+  .hero { padding: 48px 0 40px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <strong>error-inspector</strong>
+    <nav>
+      <a href="https://github.com/ArmanKarapetyanG/error-inspector">Source</a>
+      <a href="#run">Run it</a>
+      <a href="#decisions">Design decisions</a>
+      <a href="#author">Author</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div class="status">
+      <span class="pill fail">DLQ · pending</span>
+      <span class="pill">Go · PostgreSQL · Kafka</span>
+      <span class="pill ok">resent · acked</span>
+    </div>
+    <h1>Failed messages, <span>recovered</span> on purpose</h1>
+    <p class="lede">Error Inspector is a recovery console for Kafka dead-letter queues. It stores every failed message <b>byte for byte</b>, lets an operator search and group them, and sends them back, <b>one at a time or by the hundred thousand</b>, without losing or doubling anything it can prevent.</p>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/ArmanKarapetyanG/error-inspector">View the code</a>
+      <a class="btn" href="#run">Run it in one command</a>
+    </div>
+  </div>
+
+  <figure class="shot">
+    <img src="assets/messages.png" alt="The Messages screen of Error Inspector: a table of failed Kafka messages with service, cause, topic and status columns, filters above and bulk actions." width="1600" height="1000">
+    <figcaption>Messages. Sixty seeded failures from three services, grouped and ready to resend.</figcaption>
+  </figure>
+
+  <section id="run">
+    <div class="sec">
+      <div class="tag">01 / Run</div>
+      <div>
+        <h2>One command, working system</h2>
+        <p>Docker is the only requirement. The command builds the Go binaries and the React UI, starts PostgreSQL 18 and a Kafka-compatible broker, applies migrations, creates topics, waits for readiness and publishes sample failures.</p>
+        <pre class="term"><span class="p">$</span> git clone https://github.com/ArmanKarapetyanG/error-inspector && cd error-inspector
+<span class="p">$</span> task up          <span class="c"># or: make up</span>
+
+<span class="g">  Error Inspector is running</span>
+  UI and API   http://127.0.0.1:8083
+  River UI     http://127.0.0.1:8083/river/
+  Readiness    http://127.0.0.1:9203/ready
+  Metrics      http://127.0.0.1:9203/metrics</pre>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec">
+      <div class="tag">02 / Path of a message</div>
+      <div>
+        <h2>From dead letter back to its topic</h2>
+        <div class="flow">
+          <div><span class="n">01 FAIL</span><b>DLQ</b><small>A consumer gives up and attaches a fail_op header naming its origin.</small></div>
+          <div><span class="n">02 INGEST</span><b>Consumer</b><small>One record at a time. Offset commits only after the row is stored.</small></div>
+          <div><span class="n">03 STORE</span><b>PostgreSQL</b><small>Raw bytes in BYTEA. A JSONB projection beside them, for search only.</small></div>
+          <div><span class="n">04 DECIDE</span><b>Operator</b><small>Search, group by cause, transform with JSONata, pick resend or mark OK.</small></div>
+          <div><span class="n">05 RECOVER</span><b>River worker</b><small>Job enqueued in the same transaction as the request. Sent, then recorded.</small></div>
+        </div>
+        <p>The backend is the product here. The UI is a thin client over an OpenAPI contract; every guarantee below lives in Go and SQL.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <div class="sec">
+      <div class="tag">03 / Design decisions</div>
+      <div>
+        <h2>What breaks, and what the code does about it</h2>
+        <ul class="decisions">
+          <li><div class="q">the database is down while a record is being stored</div><div class="a">the fetch position rewinds and the same record is retried. The offset never moves past an unsaved message.</div></li>
+          <li><div class="q">Kafka redelivers a record that was already stored</div><div class="a">a unique key on topic, partition and offset keeps the first row and its current status.</div></li>
+          <li><div class="q">the payload is binary, a tombstone, or JSON that PostgreSQL rejects</div><div class="a">the original bytes are stored regardless. Only the search projection becomes NULL, inside a savepoint.</div></li>
+          <li><div class="q">two operators resend the same message at once</div><div class="a">a row lock and a partial unique index allow one active task per message. The second request gets 409 with the task ID.</div></li>
+          <li><div class="q">the API crashes between accepting a request and enqueueing it</div><div class="a">it cannot. The task, the audit entry and the River job commit in one transaction.</div></li>
+          <li><div class="q">a stuck worker wakes up after its job was rescued and retried</div><div class="a">it is fenced by attempt number, checked before acting and again on completion.</div></li>
+          <li><div class="q">a bulk action matches 200,000 messages</div><div class="a">it pages by cursor in batches of 1,000, one transaction each, under a boundary fixed at creation. Memory stays flat and late arrivals stay out.</div></li>
+          <li><div class="q">someone cancels or retries a job from River UI</div><div class="a">a wrapped River driver updates the inspector's own state in that same transaction. A reconciler repairs whatever changed while the process was down.</div></li>
+          <li><div class="q">the process dies after Kafka acknowledged but before the result was saved</div><div class="a">the message can be sent twice. Delivery is at least once, and the docs say exactly where the window is.</div></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec">
+      <div class="tag">04 / Evidence</div>
+      <div>
+        <h2>Tested against the real thing</h2>
+        <div class="facts">
+          <div><b>20</b><span>integration tests on real PostgreSQL 18 and Kafka</span></div>
+          <div><b>1,000</b><span>rows per bulk batch, one transaction each</span></div>
+          <div><b>0</b><span>SQL triggers or functions of its own</span></div>
+          <div><b>1</b><span>command from clone to a seeded, running stack</span></div>
+        </div>
+        <p>The suite starts its own PostgreSQL and Kafka, runs the real binary and checks byte-exact round trips, a retry after a Kafka acknowledgement, cancellation, rescue of stuck jobs, a manual retry from River UI, and the race between a child retry and the completion of its bulk action.</p>
+        <ul class="stack">
+          <li>Go</li><li>PostgreSQL 18</li><li>Kafka · franz-go</li><li>River job queue</li><li>pgx · Squirrel</li><li>oapi-codegen</li><li>JSONata</li><li>OpenTelemetry</li><li>Prometheus</li><li>OIDC / JWKS</li><li>React · TypeScript</li><li>Docker Compose</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer id="author">
+    <div><strong>Arman Karapetian</strong><br>Senior Go engineer. Event-driven backends around money movement:<br>idempotency, transaction boundaries, replay safety.</div>
+    <div>
+      <a href="https://github.com/ArmanKarapetyanG">github.com/ArmanKarapetyanG</a><br>
+      <a href="https://www.linkedin.com/in/arman-karapetian-7612b7450">LinkedIn</a><br>
+      Limassol, Cyprus
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>

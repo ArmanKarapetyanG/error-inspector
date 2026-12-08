@@ -1,0 +1,1116 @@
+openapi: 3.0.3
+info:
+  title: Error Inspector API
+  version: "4.0"
+  description: Inspect persisted DLQ messages and enqueue durable resend or process actions.
+security:
+  - bearerAuth: []
+  - {}
+paths:
+  /api/records:
+    get:
+      operationId: ListRecords
+      summary: List error records
+      parameters:
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/ServiceNameFilter'
+        - $ref: '#/components/parameters/TopicFilter'
+        - $ref: '#/components/parameters/RecordIdFilter'
+        - $ref: '#/components/parameters/OperationIdFilter'
+        - $ref: '#/components/parameters/CauseContainsFilter'
+        - $ref: '#/components/parameters/CauseExactFilter'
+        - $ref: '#/components/parameters/DataContainsFilter'
+        - $ref: '#/components/parameters/CreatedFromFilter'
+        - $ref: '#/components/parameters/CreatedToFilter'
+        - name: sort_by
+          in: query
+          description: Sort across all matching records before pagination. Ties are resolved by record ID; service sorting shows newer records first within each service.
+          schema:
+            type: string
+            enum: [created_at, service_name]
+            default: created_at
+        - name: sort_order
+          in: query
+          description: Direction of the selected sort field.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Error records in the requested order, newest first by default.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/records/{id}/resend:
+    post:
+      operationId: ResendRecord
+      summary: Enqueue resending a message with optional JSONata transformations
+      parameters:
+        - $ref: '#/components/parameters/RecordID'
+      requestBody:
+        required: false
+        description: Omit the body to resend without transformations.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '202':
+          description: The task is durably queued; the record status is unchanged until completion.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/records/{id}/process:
+    post:
+      operationId: ProcessRecord
+      summary: Enqueue marking a record as processed
+      parameters:
+        - $ref: '#/components/parameters/RecordID'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '202':
+          description: The task is durably queued; the record status is unchanged until completion.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/records/{id}/revert:
+    post:
+      operationId: RevertRecord
+      summary: Revert a record to pending
+      parameters:
+        - $ref: '#/components/parameters/RecordID'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Record status is pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/tasks/{id}:
+    get:
+      operationId: GetTask
+      summary: Get the durable status of an accepted action
+      parameters:
+        - $ref: '#/components/parameters/RecordID'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Current task state; done means the record status was committed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncTask'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/records/summary:
+    get:
+      operationId: SummarizeRecords
+      summary: Count records by service and cause using the current filters
+      parameters:
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/ServiceNameFilter'
+        - $ref: '#/components/parameters/TopicFilter'
+        - $ref: '#/components/parameters/RecordIdFilter'
+        - $ref: '#/components/parameters/OperationIdFilter'
+        - $ref: '#/components/parameters/CauseContainsFilter'
+        - $ref: '#/components/parameters/CauseExactFilter'
+        - $ref: '#/components/parameters/DataContainsFilter'
+        - $ref: '#/components/parameters/CreatedFromFilter'
+        - $ref: '#/components/parameters/CreatedToFilter'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Counts across every matching record; largest groups first, up to the configured response limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/services:
+    get:
+      operationId: ListServices
+      summary: Discover all distinct service names from stored records
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: All service names across every status, ordered alphabetically; an empty name represents absent metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceNames'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/records/bulk/resend:
+    post:
+      operationId: BulkResendRecords
+      summary: Enqueue a durable action for all records matching a filter
+      description: The page limit and offset do not apply. The job captures DLQ partition high-water marks when accepted, rechecks the filter in configured batches, and reports records skipped due to an active action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkResendRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '202':
+          description: The bulk job was committed; processing continues in the background.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkAcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/records/bulk/process:
+    post:
+      operationId: BulkProcessRecords
+      summary: Enqueue a durable action for all records matching a filter
+      description: The page limit and offset do not apply. The job captures DLQ partition high-water marks when accepted, rechecks the filter in configured batches, and reports records skipped due to an active action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkRequest'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '202':
+          description: The bulk job was committed; processing continues in the background.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkAcceptedResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/bulk-jobs/{id}:
+    get:
+      operationId: GetBulkJob
+      summary: Get durable progress and outcome of a bulk action
+      parameters:
+        - $ref: '#/components/parameters/RecordID'
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Committed scan progress and delivery outcomes; counters may change until the job is terminal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+  /api/session:
+    get:
+      operationId: GetSession
+      summary: Current identity and effective permissions
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Authenticated Keycloak user, or unrestricted local session when auth is disabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/history:
+    get:
+      operationId: ListHistory
+      summary: Browse recovery activity, operator actions, or async requests
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/HistoryView'
+        - name: actor
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            $ref: '#/components/schemas/HistoryAction'
+        - $ref: '#/components/parameters/RecordIdFilter'
+        - $ref: '#/components/parameters/CreatedFromFilter'
+        - $ref: '#/components/parameters/CreatedToFilter'
+        - name: before
+          in: query
+          description: Opaque next_cursor from the previous page of the same view and filters.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '200':
+          description: Newest first, with an empty next_cursor on the last page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        '504':
+          $ref: '#/components/responses/Timeout'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Keycloak JWT forwarded by the trusted login proxy. Disabled in local, dev and stable.
+  parameters:
+    RecordID:
+      name: id
+      in: path
+      required: true
+      x-go-name: ID
+      schema:
+        type: string
+        minLength: 1
+    StatusFilter:
+      name: status
+      in: query
+      description: Omit to include every record status.
+      schema:
+        $ref: '#/components/schemas/Status'
+    ServiceNameFilter:
+      name: service_name
+      in: query
+      description: Exact service name. An empty value matches records without service metadata.
+      allowEmptyValue: true
+      schema:
+        type: string
+    TopicFilter:
+      name: topic
+      in: query
+      description: Exact original topic name.
+      schema:
+        type: string
+        minLength: 1
+    RecordIdFilter:
+      name: record_id
+      in: query
+      description: Exact inspector record ID.
+      schema:
+        type: string
+        minLength: 1
+      x-go-name: RecordID
+    OperationIdFilter:
+      name: operation_id
+      in: query
+      description: Exact UTF-8 Kafka message key.
+      schema:
+        type: string
+        minLength: 1
+      x-go-name: OperationID
+    CauseContainsFilter:
+      name: cause_contains
+      in: query
+      description: Case-insensitive literal substring of error details.
+      schema:
+        type: string
+        minLength: 1
+    CauseExactFilter:
+      name: cause_exact
+      in: query
+      description: Exact error details, including an empty string; used for summary drilldown.
+      allowEmptyValue: true
+      schema:
+        type: string
+    DataContainsFilter:
+      name: data_contains
+      in: query
+      description: Case-insensitive literal substring of the JSONB payload representation. Binary or unrepresentable JSON payloads do not match.
+      schema:
+        type: string
+        minLength: 1
+    CreatedFromFilter:
+      name: created_from
+      in: query
+      description: Inclusive start of the message creation time range.
+      schema:
+        type: string
+        format: date-time
+    CreatedToFilter:
+      name: created_to
+      in: query
+      description: Inclusive end of the message creation time range.
+      schema:
+        type: string
+        format: date-time
+  schemas:
+    Session:
+      type: object
+      required: [authenticated, can_write, subject, username, email, display_name, settings]
+      properties:
+        authenticated:
+          type: boolean
+        can_write:
+          type: boolean
+        subject:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        settings:
+          $ref: '#/components/schemas/SessionSettings'
+    SessionSettings:
+      type: object
+      description: Runtime settings for pagination, client deadlines, and background polling.
+      required:
+        - default_page_limit
+        - max_page_limit
+        - history_page_limit
+        - max_history_page_limit
+        - request_timeout_ms
+        - poll_interval_ms
+        - max_previous_history_pages
+      properties:
+        default_page_limit:
+          type: integer
+          minimum: 1
+        max_page_limit:
+          type: integer
+          minimum: 1
+        history_page_limit:
+          type: integer
+          minimum: 1
+        max_history_page_limit:
+          type: integer
+          minimum: 1
+        request_timeout_ms:
+          type: integer
+          format: int64
+          minimum: 1
+        poll_interval_ms:
+          type: integer
+          format: int64
+          minimum: 1
+        max_previous_history_pages:
+          type: integer
+          minimum: 1
+    HistoryView:
+      type: string
+      description: Activity combines operator actions with events from retained River jobs.
+      enum: [activity, action, request]
+      x-enum-varnames: [HistoryViewActivity, HistoryViewAction, HistoryViewRequest]
+    HistoryKind:
+      type: string
+      enum: [action, request, river]
+    HistoryAction:
+      type: string
+      enum: [resend, process_ok, revert]
+    HistoryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+        next_cursor:
+          type: string
+    HistoryEntry:
+      type: object
+      required: [id, kind, actor, action, record_id, service_name, topic, cause, from_status, to_status, successful, task_id, job_id, status, created_at, updated_at, filter, transformer, last_error, matched_count, scheduled_count, processed_count, failed_count, skipped_count, pending_count]
+      properties:
+        id:
+          type: string
+          x-go-name: ID
+        kind:
+          $ref: '#/components/schemas/HistoryKind'
+        actor:
+          type: string
+          description: For River events, the operator who requested the original recovery action.
+        action:
+          $ref: '#/components/schemas/HistoryAction'
+        record_id:
+          type: string
+          x-go-name: RecordID
+        service_name:
+          type: string
+        topic:
+          type: string
+        cause:
+          type: string
+        from_status:
+          type: string
+        to_status:
+          type: string
+        successful:
+          type: boolean
+        task_id:
+          type: string
+          x-go-name: TaskID
+        job_id:
+          type: string
+          x-go-name: JobID
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        filter:
+          $ref: '#/components/schemas/RecordFilter'
+        transformer:
+          $ref: '#/components/schemas/Transformer'
+        last_error:
+          type: string
+        matched_count:
+          type: integer
+          format: int64
+        scheduled_count:
+          type: integer
+          format: int64
+        processed_count:
+          type: integer
+          format: int64
+        failed_count:
+          type: integer
+          format: int64
+        skipped_count:
+          type: integer
+          format: int64
+        pending_count:
+          type: integer
+          format: int64
+        river:
+          $ref: '#/components/schemas/RiverHistoryEvent'
+    RiverHistoryEvent:
+      type: object
+      description: >
+        Queue event derived from a retained River job. A started event represents
+        the most recent execution River records. An attempt_error uses the time and
+        message on that attempt's stored error, including when a later attempt succeeds.
+      required: [job_id, event]
+      properties:
+        job_id:
+          type: string
+          x-go-name: JobID
+          description: Decimal ID of the job in River UI.
+          pattern: '^[1-9][0-9]*$'
+        event:
+          $ref: '#/components/schemas/RiverEventType'
+        attempt:
+          type: integer
+          description: Attempt number recorded by River for this event, when available.
+    RiverEventType:
+      type: string
+      enum: [enqueued, started, attempt_error, completed, cancelled, discarded]
+    Status:
+      type: string
+      enum:
+        - pending
+        - processed
+        - resent
+    ErrorRecord:
+      type: object
+      required:
+        - id
+        - topic
+        - partition
+        - offset
+        - payload
+        - payload_encoding
+        - headers
+        - dlq_topic
+        - error_details
+        - service_name
+        - operation_id
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          x-go-name: ID
+        topic:
+          type: string
+          description: Original topic from optional failed operation metadata; empty when unavailable. May contain malformed metadata; resend validates the destination.
+        partition:
+          type: integer
+          description: Physical partition in the DLQ topic.
+        offset:
+          type: integer
+          format: int64
+          description: Physical offset in the DLQ partition.
+        payload:
+          description: Original JSON value, including scalars and null; a base64 string for non-JSON bytes. Kafka tombstones are represented as null with json encoding; empty bytes use an empty base64 string.
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
+        payload_encoding:
+          type: string
+          enum:
+            - json
+            - base64
+        headers:
+          type: array
+          description: Original Kafka headers in order, including duplicate names. Empty when the message has no headers.
+          items:
+            $ref: '#/components/schemas/RecordHeader'
+        dlq_topic:
+          type: string
+          x-go-name: DLQTopic
+          description: Physical topic from which this failed message was consumed.
+        service_name:
+          type: string
+        operation_id:
+          type: string
+          x-go-name: OperationID
+          description: UTF-8 display of the Kafka message key; invalid bytes are replaced for display only.
+        error_details:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        created_at:
+          type: string
+          format: date-time
+    HeaderEncoding:
+      type: string
+      description: Valid UTF-8 bytes are returned as text; other bytes are encoded as Base64.
+      enum: [utf8, base64]
+      x-enum-varnames: [HeaderEncodingUTF8, HeaderEncodingBase64]
+    RecordHeader:
+      type: object
+      required: [key, key_encoding, value, value_encoding]
+      properties:
+        key:
+          type: string
+        key_encoding:
+          $ref: '#/components/schemas/HeaderEncoding'
+        value:
+          type: string
+          nullable: true
+          description: Original header value; null and an empty string are distinct.
+        value_encoding:
+          $ref: '#/components/schemas/HeaderEncoding'
+    ListResponse:
+      type: object
+      required:
+        - records
+        - total
+        - limit
+        - offset
+      properties:
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Count across the full filter, independently of page limit and offset.
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorRecord'
+        limit:
+          type: integer
+          minimum: 1
+        offset:
+          type: integer
+          minimum: 0
+    StatusResponse:
+      type: object
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          x-go-name: ID
+        status:
+          $ref: '#/components/schemas/Status'
+    AcceptedResponse:
+      type: object
+      required: [status, task_id]
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+        task_id:
+          type: string
+          x-go-name: TaskID
+    TaskType:
+      type: string
+      enum: [resend, process_ok]
+    TaskStatus:
+      type: string
+      enum: [pending, in_progress, done, failed]
+    AsyncTask:
+      type: object
+      required: [id, record_id, type, status, attempts, last_error, created_at, updated_at, next_attempt_at]
+      properties:
+        transformer:
+          $ref: '#/components/schemas/Transformer'
+        id:
+          type: string
+          x-go-name: ID
+        record_id:
+          type: string
+          x-go-name: RecordID
+        type:
+          $ref: '#/components/schemas/TaskType'
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        attempts:
+          type: integer
+          minimum: 0
+        last_error:
+          type: string
+          description: Last execution error, empty before an error or after success.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        next_attempt_at:
+          type: string
+          format: date-time
+    RecordFilter:
+      type: object
+      additionalProperties: false
+      description: Shared selection for list, summary and bulk actions. Omitted fields impose no constraint.
+      properties:
+        status:
+          $ref: '#/components/schemas/Status'
+        service_name:
+          type: string
+          description: Exact service name. An empty value matches records without service metadata.
+        topic:
+          type: string
+          minLength: 1
+          description: Exact original topic name.
+        record_id:
+          type: string
+          minLength: 1
+          description: Exact inspector record ID.
+          x-go-name: RecordID
+        operation_id:
+          type: string
+          minLength: 1
+          description: Exact UTF-8 Kafka message key.
+          x-go-name: OperationID
+        cause_contains:
+          type: string
+          minLength: 1
+          description: Case-insensitive literal substring of error details.
+        cause_exact:
+          type: string
+          description: Exact error details, including an empty string; used for summary drilldown.
+        data_contains:
+          type: string
+          minLength: 1
+          description: Case-insensitive literal substring of the JSONB payload representation. Binary or unrepresentable JSON payloads do not match.
+        created_from:
+          type: string
+          format: date-time
+          description: Inclusive start of the message creation time range.
+        created_to:
+          type: string
+          format: date-time
+          description: Inclusive end of the message creation time range.
+    ServiceCauseCount:
+      type: object
+      required: [service_name, cause, count]
+      properties:
+        service_name:
+          type: string
+        cause:
+          type: string
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+    RecordSummary:
+      type: object
+      required: [total, group_count, groups]
+      properties:
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+        group_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Number of groups before the response limit.
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceCauseCount'
+    ServiceNames:
+      type: object
+      required: [services]
+      properties:
+        services:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+    Transformer:
+      type: object
+      additionalProperties: false
+      description: >-
+        Optional independent JSONata expressions, evaluated on a copy immediately before sending.
+        Blank expressions preserve the corresponding original bytes. Payload input is its JSON value;
+        headers input is an object of unique UTF-8 keys and non-null UTF-8 string values.
+        A headers transformation must return an object. Stored DLQ bytes, key and topic are unchanged.
+        Producer cleanup still removes fail_op, error and retrying headers after transformation.
+      properties:
+        payload:
+          type: string
+          description: Output replaces the outgoing JSON payload.
+          example: '$merge([$, {"replayed": true}])'
+        headers:
+          type: string
+          description: Output replaces outgoing headers; non-string values are encoded as JSON.
+          example: '$merge([$, {"x-replayed": "true"}])'
+    ResendRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        transformer:
+          $ref: '#/components/schemas/Transformer'
+    BulkResendRequest:
+      type: object
+      additionalProperties: false
+      required: [filter]
+      properties:
+        filter:
+          $ref: '#/components/schemas/RecordFilter'
+        transformer:
+          $ref: '#/components/schemas/Transformer'
+    BulkRequest:
+      type: object
+      additionalProperties: false
+      required: [filter]
+      properties:
+        filter:
+          $ref: '#/components/schemas/RecordFilter'
+    BulkAcceptedResponse:
+      type: object
+      required: [status, job_id]
+      properties:
+        status:
+          type: string
+          description: Always accepted.
+          example: accepted
+        job_id:
+          type: string
+          x-go-name: JobID
+    BulkJob:
+      type: object
+      required: [id, type, status, filter, created_at, updated_at, matched_count, scheduled_count, processed_count, failed_count, skipped_count, pending_count, scan_complete, last_error]
+      properties:
+        transformer:
+          $ref: '#/components/schemas/Transformer'
+        id:
+          type: string
+          x-go-name: ID
+        type:
+          $ref: '#/components/schemas/TaskType'
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        filter:
+          $ref: '#/components/schemas/RecordFilter'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        matched_count:
+          type: integer
+          format: int64
+          minimum: 0
+        scheduled_count:
+          type: integer
+          format: int64
+          minimum: 0
+        processed_count:
+          type: integer
+          format: int64
+          minimum: 0
+        failed_count:
+          type: integer
+          format: int64
+          minimum: 0
+        skipped_count:
+          type: integer
+          format: int64
+          minimum: 0
+        pending_count:
+          type: integer
+          format: int64
+          minimum: 0
+        scan_complete:
+          type: boolean
+        last_error:
+          type: string
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+        task_id:
+          type: string
+          x-go-name: TaskID
+          description: Existing active task when an action conflicts.
+  responses:
+    Unauthorized:
+      description: Authentication is required or the token is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: The user lacks the required access or the request is cross-origin.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadRequest:
+      description: Invalid request parameters or noncanonical path.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Record, task, or route was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: The record already has a pending or in-progress action.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    MethodNotAllowed:
+      description: The route does not support this HTTP method.
+      headers:
+        Allow:
+          description: HTTP methods supported by this route.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: The request body exceeds the configured byte limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unavailable:
+      description: Request processing was canceled.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Timeout:
+      description: Request processing exceeded its deadline.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

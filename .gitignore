@@ -1,0 +1,15 @@
+/.idea/
+/.task/
+/.cache/
+/bin/
+/.env
+/coverage.out
+*.test
+/webui/frontend/node_modules/
+/webui/frontend/dist/
+/webui/frontend/.env*
+/.env.*
+*.tsbuildinfo
+*.log
+.DS_Store
+
